@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pi Browser Companion</title><link rel="stylesheet" href="pair.css"></head>
+<body><main>
+  <header><img src="icon128.png" alt="Pi" width="56" height="56"><div><h1>Pi Browser Companion</h1><p>Your browser. Your pi model. No Claude account.</p></div></header>
+  <p class="notice">Experimental browser automation. Only pair with a pi session you trust. This grants that session control of companion-created tabs, including page JavaScript and logged-in web sessions.</p>
+  <h2>Connect to pi</h2>
+  <ol><li>Run <code>/browser pair</code> in interactive pi.</li><li>Copy its private pairing JSON into the box below.</li><li>Approve actions in pi. Optionally use <code>/browser allow-read ORIGIN</code> for session-scoped reads, finding elements and screenshots.</li></ol>
+  <p>The bridge uses <strong>127.0.0.1 on the computer running Chrome</strong>. If pi runs on a remote desktop, install this companion on that remote desktop too. No cloud or automatic cross-device connection is used.</p>
+  <form id="pair-form"><label for="invitation">Private pairing JSON — never share or paste into chat</label><textarea id="invitation" rows="6" spellcheck="false" autocomplete="off" required></textarea><div class="actions"><button type="submit">Pair this browser</button><button type="button" class="secondary" id="disconnect">Disconnect</button></div></form>
+  <p id="status" role="status" aria-live="polite">Checking connection…</p>
+  <footer>Independent companion for pi. Not affiliated with Anthropic or Google. Broad Chrome permissions are required for page scripting and targeted screenshots; pi approvals are not an operating-system sandbox.</footer>
+</main><script type="module" src="pair.js"></script></body></html>

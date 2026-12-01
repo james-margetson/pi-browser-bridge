@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "Pi Browser Companion",
+  "description": "A local, explicitly paired browser companion for the pi coding agent. No Claude account required.",
+  "version": "0.3.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoypWpy1jbx0C5r91H/Ip1YUEEdivSpFmfkbjzf90F/A4No+ld+8QjpcE1qUt7gft4qvPYkJM2WycB4DjnVA0MWGT4teDpVvWJ1VX4E7y4GKXMs9hb1BcFSvsHA6+yKWND88vCePaiOSQau2NzWglGgoFpPLRnlaNc3KxSTyowB39+UpPyrOE0IabZoOXDsNldm9anK/HZGWGwXnNksmRIfAFoZ5n8SG3EMP4A5iw8GnryJS4wgOaDTU5CRmihSC3zt0S8PlsgxK5xsx1SuIKUCC7m87IIWrZCgDmyFQeg819YdBAp+2VsvfCrRulSXRZkrsVR32hkmKKSORSnaTcfQIDAQAB",
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "scripting",
+    "debugger",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Pi Browser Companion",
+    "default_popup": "pair.html",
+    "default_icon": {
+      "32": "icon32.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "32": "icon32.png",
+    "128": "icon128.png"
+  },
+  "options_page": "pair.html",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  }
+}

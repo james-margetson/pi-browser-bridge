@@ -1,0 +1,25 @@
+{
+  "name": "pi-browser-bridge",
+  "version": "0.3.0",
+  "description": "Independent, explicitly approved Chrome automation for pi. Local companion; no Claude account required.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/james-margetson/pi-browser-bridge.git" },
+  "homepage": "https://github.com/james-margetson/pi-browser-bridge#readme",
+  "bugs": { "url": "https://github.com/james-margetson/pi-browser-bridge/issues" },
+  "engines": { "node": ">=22" },
+  "keywords": ["pi-package", "pi-extension", "browser", "chrome", "local-first"],
+  "files": ["pi-extension/index.ts", "bridge/*.mjs", "companion/", "assets/", "README.md", "BROWSING.md", "SECURITY.md", "LICENSE", "CHANGELOG.md", "RELEASING.md"],
+  "pi": { "extensions": ["./pi-extension/index.ts"] },
+  "peerDependencies": { "@earendil-works/pi-coding-agent": "*", "typebox": "*" },
+  "peerDependenciesMeta": { "@earendil-works/pi-coding-agent": { "optional": true }, "typebox": { "optional": true } },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check:source": "node scripts/check-source.mjs",
+    "check:package": "node scripts/check-package.mjs",
+    "smoke:pi": "node scripts/smoke-pi.mjs",
+    "smoke:companion": "node scripts/smoke-companion.mjs",
+    "prepublishOnly": "npm test && npm run check:source && npm run check:package"
+  }
+}
