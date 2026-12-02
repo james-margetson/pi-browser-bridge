@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
 import { LocalBridge } from '../bridge/server.mjs';
 import { EXTENSION_ID } from '../bridge/identity.mjs';
-import { READ_CAPABILITY } from '../companion/scopes.js';
+import { READ_CAPABILITY, BROWSE_CAPABILITY, SAFE_CLEANUP_CAPABILITY } from '../companion/scopes.js';
 
 async function setup(t) {
   const bridge = new LocalBridge({ pollMs: 200 });
@@ -134,6 +134,32 @@ test('capability downgrade rejects queued scoped reads before delivery', async t
   assert.equal((await (await request('/poll')).json()).job, null);
   await rejected;
   assert.equal(bridge.pending.size, 0);
+});
+
+test('safe cleanup requires an explicit host-only call, negotiated capability, and no model arguments', async t => {
+  const { bridge, request, hello, connect } = await setup(t);
+  await connect();
+  await assert.rejects(bridge.call('cleanup_safe', {}), /Unknown browser tool/);
+  await assert.rejects(bridge.call('cleanup_safe', { enabled: true }, { hostOnly: true }), /Unknown browser tool/);
+  await assert.rejects(bridge.call('cleanup_safe', {}, { hostOnly: true }), /does not support safe exit cleanup/);
+  await hello('test-client', [SAFE_CLEANUP_CAPABILITY]); await request('/poll');
+  const pending = bridge.call('cleanup_safe', {}, { hostOnly: true });
+  const { job } = await (await request('/poll')).json();
+  assert.equal(job.tool, 'cleanup_safe'); assert.deepEqual(job.args, {});
+  await request('/result', { id: job.id, result: { content: [] } }); await pending;
+});
+
+test('browse/cleanup capability downgrades reject queued work without delivering or replaying it', async t => {
+  const { bridge, request, hello } = await setup(t);
+  for (const capability of [BROWSE_CAPABILITY, SAFE_CLEANUP_CAPABILITY]) {
+    await hello('test-client', [capability]); await request('/poll');
+    const pending = capability === BROWSE_CAPABILITY
+      ? bridge.call('navigate', { tabId: 7, url: 'https://example.com' }, { guard: { kind: capability, origins: ['https://example.com'] } })
+      : bridge.call('cleanup_safe', {}, { hostOnly: true });
+    const rejected = assert.rejects(pending, /required capability/);
+    await hello('test-client', []);
+    assert.equal((await (await request('/poll')).json()).job, null); await rejected;
+  }
 });
 
 test('no remote tool injection route, malformed JSON and unknown tools fail closed', async t => {

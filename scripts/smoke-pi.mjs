@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { EXTENSION_ID } from '../bridge/identity.mjs';
-import { READ_CAPABILITY } from '../companion/scopes.js';
+import { READ_CAPABILITY, BROWSE_CAPABILITY, SAFE_CLEANUP_CAPABILITY } from '../companion/scopes.js';
 import { BROWSER_GUIDELINES } from '../bridge/guidelines.mjs';
 import { VERSION } from '../bridge/build-info.mjs';
 const installation = process.env.PI_INSTALL_DIR ?? join(homedir(), '.npm-global/node_modules/@earendil-works/pi-coding-agent');
@@ -62,6 +62,36 @@ try {
   await command.handler('revoke-read https://example.com', ctx);
   assert.deepEqual((await status()).readOrigins, []);
   await assert.rejects(read.execute('revoked-read', { tabId: 7 }, undefined, undefined, ctx), /denied/);
+  // New browsing/exit policies are also human-command-only and session-scoped.
+  const allCapabilities = [READ_CAPABILITY, BROWSE_CAPABILITY, SAFE_CLEANUP_CAPABILITY];
+  await request('/hello', { version: 1, sessionId: invitation.sessionId, clientId: 'simulated-companion', capabilities: allCapabilities });
+  const browsePoll = request('/poll', {});
+  while (!(await status()).connected) await new Promise(resolve => setTimeout(resolve, 10));
+  await command.handler('allow-browse https://example.com', ctx);
+  assert.deepEqual((await status()).browseOrigins, []);
+  await command.handler('allow-browse https://example.com', permitted);
+  assert.deepEqual((await status()).browseOrigins, ['https://example.com']);
+  assert.equal((await status()).autoClose, false);
+  await command.handler('auto-close on', ctx);
+  assert.equal((await status()).autoClose, false);
+  const policyConsent = { ...ctx, ui: { ...ctx.ui, confirm: async () => true } };
+  await command.handler('auto-close on', policyConsent);
+  assert.equal((await status()).autoClose, true);
+  await command.handler('auto-close off', ctx);
+  assert.equal((await status()).autoClose, false);
+  const sameSite = navigate.execute('browse-navigation', { tabId: 7, url: 'https://example.com/next' }, undefined, undefined, noExtraPrompt);
+  const { job: browseJob } = await (await browsePoll).json();
+  assert.deepEqual(browseJob.guard, { kind: BROWSE_CAPABILITY, origins: ['https://example.com'] });
+  await request('/result', { id: browseJob.id, result: { content: [{ type: 'text', text: 'Scoped navigation passed' }], browseScope: { kind: BROWSE_CAPABILITY, origin: 'https://example.com' } } });
+  await sameSite;
+  const keep = command.handler('keep 7', ctx);
+  const { job: keepJob } = await (await request('/poll', {})).json();
+  assert.deepEqual(keepJob.args, { action: 'keep', tabId: 7 });
+  await request('/result', { id: keepJob.id, result: { content: [] } }); await keep;
+  await command.handler('release 7', ctx); // Denied: no release dispatched.
+  assert.equal((await status()).pending, 0);
+  await command.handler('revoke-browse all', ctx);
+  assert.deepEqual((await status()).browseOrigins, []);
   // Simulate the human-only cleanup command. These are fixture IDs, not Chrome.
   const cleanupTabs = [{ tabId: 7, title: 'Example', url: 'https://example.com' }];
   const deniedCleanup = command.handler('cleanup', ctx);
@@ -80,11 +110,35 @@ try {
   }
   await confirmedCleanup;
   await command.handler('allow-read https://example.com', permitted);
-  await command.handler('forget', ctx);
+  await command.handler('auto-close on', policyConsent);
+  const forget = command.handler('forget', ctx);
+  const { job: forgetCleanup } = await (await request('/poll', {})).json();
+  assert.equal(forgetCleanup.tool, 'cleanup_safe');
+  assert.deepEqual(forgetCleanup.args, {});
+  await request('/result', { id: forgetCleanup.id, result: { content: [{ type: 'text', text: JSON.stringify({ closed: [7], skipped: [8] }) }] } });
+  await forget;
   assert.deepEqual((await status()).readOrigins, []);
+  assert.deepEqual((await status()).browseOrigins, []);
+  assert.equal((await status()).autoClose, false);
   await extension.commands.get('browser').handler('stop', ctx);
   await assert.rejects(navigate.execute('stopped', {}, undefined, undefined, permitted), /stopped/);
-  console.log('Real pi loader: 11 standalone tools, private UI pairing, denial/headless guards, scripts disabled, per-call and scoped simulated round trips, grant denial/revocation/reset, injected runtime instructions, human cleanup confirmation, and stop guard: passed.');
+  // Exercise the actual shutdown hook with consent, not merely the helper.
+  await command.handler('pair', ctx);
+  headers.Authorization = `Bearer ${invitation.token}`;
+  await request('/hello', { version: 1, sessionId: invitation.sessionId, clientId: 'simulated-companion', capabilities: allCapabilities });
+  const exitPoll = request('/poll', {});
+  while (!(await status()).connected) await new Promise(resolve => setTimeout(resolve, 10));
+  await command.handler('auto-close on', policyConsent);
+  const shutdown = Promise.all(extension.handlers.get('session_shutdown').map(handler => handler({ reason: 'quit' }, { ...ctx, ui: { notify: () => { throw new Error('Shutdown must not render UI'); } } })));
+  const { job: exitJob } = await (await exitPoll).json();
+  assert.equal(exitJob.tool, 'cleanup_safe');
+  await request('/result', { id: exitJob.id, result: { content: [{ type: 'text', text: JSON.stringify({ closed: [], skipped: [8] }) }] } });
+  await shutdown;
+  assert.equal((await status()).running, false);
+  assert.equal((await status()).autoClose, false);
+  assert.equal(extension.tools.has('browser_cleanup_safe'), false);
+  assert.equal(extension.tools.has('browser_allow_browse'), false);
+  console.log('Real pi loader: 11 tools, private pairing, denial/headless/script guards, per-call/read/browse round trips, human-only grant/auto-close consent, keep protection, revocation/reset, reviewed cleanup, opted-in forget/shutdown cleanup without UI, and stop guard: passed.');
 } finally {
   for (const handler of extension.handlers.get('session_shutdown')) await handler({ reason: 'quit' }, ctx);
 }

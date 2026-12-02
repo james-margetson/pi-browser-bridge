@@ -20,14 +20,14 @@ export async function cleanupOwnedTabs(bridge, { confirm, signal } = {}) {
     if (signal?.aborted || bridge.sessionId !== session || !bridge.status.connected) throw new Error('Pairing changed/disconnected or cleanup cancelled; no further tabs will be closed');
   };
   stillCurrent();
-  const snapshot = tabList(await bridge.call('tabs', { action: 'list' }, options));
+  const snapshot = tabList(await bridge.call('tabs', { action: 'list' }, options)).filter(tab => tab.kept !== true);
   if (!snapshot.length) return { closed: [], skipped: [], cancelled: false };
   if (snapshot.length > 20 || new Set(snapshot.map(tab => tab.tabId)).size !== snapshot.length) throw new Error('Too many or duplicate owned tabs for a complete cleanup preview. Review/close them in Chrome instead.');
   const preview = [
     'Close only these tabs created by the CURRENT pairing?',
     ...snapshot.map(tab => `${tab.tabId}: ${safeLabel(tab.title, 120)}\n  ${safeLabel(tab.url, 220)}`),
     '',
-    'Titles/URLs are untrusted labels. Closing can lose unsaved form work. Personal tabs and earlier-pairing tabs are not included.',
+    'Titles/URLs are untrusted labels. Closing can lose unsaved form work. Kept, personal and earlier-pairing tabs are not included.',
     'Tabs that navigate/change title before the post-confirmation check are skipped. This does not create any ongoing cleanup permission.',
   ].join('\n');
   if ((await confirm(preview, signal)) !== true) return { closed: [], skipped: [], cancelled: true };
@@ -36,7 +36,7 @@ export async function cleanupOwnedTabs(bridge, { confirm, signal } = {}) {
   const closed = [], skipped = [];
   for (const tab of snapshot) {
     const now = current.find(candidate => candidate.tabId === tab.tabId);
-    if (!now || now.url !== tab.url || now.title !== tab.title) { skipped.push(tab.tabId); continue; }
+    if (!now || now.kept === true || now.url !== tab.url || now.title !== tab.title) { skipped.push(tab.tabId); continue; }
     try {
       stillCurrent();
       // The companion enforces ownership/group membership again at execution.

@@ -22,7 +22,9 @@ test('runtime instructions and always-visible tool descriptions explicitly cover
   const guidance = BROWSER_GUIDELINES.join('\n');
   assert.match(guidance, /reuse that returned tabId/);
   assert.match(guidance, /Before finishing, close/);
-  assert.match(guidance, /not automatic/);
+  assert.match(guidance, /OFF by default/);
+  assert.match(guidance, /Only the human can enable \/browser auto-close/);
+  assert.match(guidance, /keepOpen=true/);
   assert.match(guidance, /Never bypass a denied cleanup/);
   assert.match(CATALOG.find(tool => tool.name === 'navigate').description, /reuse the returned tabId/);
   assert.match(CATALOG.find(tool => tool.name === 'tabs').description, /Close unneeded task-created tabs/);

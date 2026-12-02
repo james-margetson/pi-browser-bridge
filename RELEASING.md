@@ -11,7 +11,7 @@ Nothing in the scripts pushes to GitHub, authenticates to npm, configures a remo
 3. Configure GitHub private vulnerability reporting (or your own private security contact) and update SECURITY.md. Do not solicit sensitive reports in public issues.
 4. Run the checks below. Review source/package contents yourself; the scanners perform selected checks, not a comprehensive secret scan or security audit.
 5. Manually test installation/pairing, tab reuse/cleanup and permission dialogs in a dedicated Chrome profile. Test the OS and model/provider combinations you intend to support. Do not claim every pi model, browser platform or full Claude feature parity.
-6. Confirm read grants do not cover navigation/actions, older companions cannot use scoped reads, and cross-origin redirects disclose no out-of-scope text/image. Broader automatic browsing permissions are not implemented in this release.
+6. Confirm read-only grants do not cover navigation/actions; browsing grants cover only existing-tab navigation/scrolling/reads, never new tabs/clicks/typing/keys/scripts. Check exact-origin/capability guards, cross-origin content withholding and no replay after redirects. Confirm auto-close is off by default and human/session-scoped, preserves kept/edited/uncertain/personal tabs, and runs without rendering UI during shutdown.
 7. Inspect screenshots and issue attachments before sharing. Never include pairing JSON, authenticated page contents, browser profiles, extension backups, copied proprietary files or personal research dumps.
 
 ## Verify from the source checkout
@@ -93,4 +93,4 @@ This preview supports **Load unpacked**, not a published Chrome Web Store listin
 
 ## Updating installed copies
 
-Fully restart pi after updating source, reload the companion at `chrome://extensions`, and pair again. Native JavaScript dependencies may remain cached after `/reload`. Use `/browser status` to inspect versions. Re-pairing clears grants and does not adopt or close old tabs; users must choose new grants themselves and close old tabs manually if needed.
+Fully restart pi after updating source, reload the companion at `chrome://extensions`, and pair again. Native JavaScript dependencies may remain cached after `/reload`. Use `/browser status` to inspect versions. Re-pairing clears grants/cleanup opt-in and never adopts old tabs. Previously enabled safe cleanup may close eligible tabs before revocation; other old tabs remain for manual Chrome cleanup. Users must explicitly choose new grants and cleanup opt-in for each pairing/session.

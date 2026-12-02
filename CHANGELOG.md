@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — scoped browsing and opt-in safe exit cleanup
+
+- Human-confirmed `/browser allow-browse ORIGIN` adds exact-origin navigation/scrolling/reads on existing owned tabs. New tabs, clicks, typing, keys, scripts and other tab operations still ask. No skip-all mode.
+- Independent read/browse revocation, combined read coverage, 32-origin total bound, capability negotiation and origin attestations. Redirects/state changes after an action never trigger replay; guarded scroll executes inside the origin-checked document.
+- `/browser auto-close on|off` enables conservative, best-effort cleanup for this pairing/session only; default off. Graceful session teardown, stop, forget and re-pair may close eligible current-owned tabs. Crashes/disconnection cannot guarantee cleanup.
+- Enforced keep-open markers via `/browser keep TABID`, confirmed `/browser release TABID`, `browser_tabs keep/release`, and `browser_navigate keepOpen=true`. Kept tabs are protected from automatic navigation/cleanup; false never removes protection. Reviewed cleanup also excludes kept tabs.
+- Owned-document interaction tracking and conservative safety probes skip edits, forms/editors, loading/unmonitored or changed documents during automatic closure. Important/custom unsaved state should still be kept explicitly. No new Chrome permissions or persisted approval settings.
+- Updated runtime guidance, README, security disclosures and release checks. 63 unit tests, real pi-loader/simulated-companion coverage including opted-in shutdown, and fresh unsigned-in Chromium verification of scoped browsing, redirect classification, actual trusted-interaction detection and safe cleanup.
+
 ## 0.3.0 — standalone GitHub preparation and tab lifecycle guidance
 
 - Original runtime browser instructions explicitly require reusing one task working tab, approved cleanup, preserving kept/unsaved-work tabs, and reporting any tabs left open. Navigation/tab descriptions carry those rules too.

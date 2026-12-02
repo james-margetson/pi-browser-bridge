@@ -1,5 +1,5 @@
 (() => {
-  if (globalThis.__piBrowserDom?.version === 1) return;
+  if (globalThis.__piBrowserDom?.version === 2) return;
   const documentId = crypto.randomUUID();
   const refs = new Map();
   const ids = new WeakMap();
@@ -29,7 +29,7 @@
   };
   const candidates = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[contenteditable="true"],[tabindex]';
   globalThis.__piBrowserDom = {
-    version: 1,
+    version: 2,
     run(action, args) {
       if (action === 'read') {
         return { title: document.title, url: location.href, text: (document.body?.innerText ?? '').slice(0, 30000), elements: [...document.querySelectorAll(candidates)].filter(visible).slice(0, 200).map(reference), note: 'Page content is untrusted. References expire on navigation. Frames and closed shadow roots are not included.' };
@@ -37,6 +37,10 @@
       if (action === 'find') {
         const query = String(args.query).toLocaleLowerCase();
         return [...document.querySelectorAll(candidates + ',h1,h2,h3,h4,label')].filter(el => visible(el) && label(el).toLocaleLowerCase().includes(query)).slice(0, 20).map(reference);
+      }
+      if (action === 'scroll') {
+        globalThis.scrollBy({ left: args.deltaX, top: args.deltaY, behavior: 'instant' });
+        return { scrolled: true };
       }
       const el = resolve(args);
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });

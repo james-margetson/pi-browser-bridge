@@ -71,13 +71,14 @@ A Claude account, Claude Code, Claude's extension and Anthropic browser services
 
 | Operation | Approval behavior |
 | --- | --- |
-| Read page text, find elements, screenshot | Asks by default; can use an explicit exact-site read grant for the session |
-| Navigate, click, type, keys, scroll | Asks for every model invocation, including same-site navigation |
-| Page JavaScript | Disabled by default; requires human enablement and a separate approval per expression |
-| Model tab creation/closure | Asks per invocation |
-| `/browser cleanup` issued by the human | Shows all selected current-pairing tabs and asks once before closing that snapshot |
+| Read page text, find elements, screenshot | Asks by default; exact-site read or browsing grants can cover these for the session |
+| Navigate an existing tab, scroll | Asks by default; an explicit browsing grant can cover these at granted origins |
+| New tabs, clicks, typing, keys, other tab operations | Always ask per model invocation |
+| Page JavaScript | Disabled by default; human enablement plus approval per expression |
+| `/browser cleanup` issued by the human | Previews unkept current-pairing tabs and asks once before closing that snapshot |
+| Exit cleanup | Off by default; human opt-in authorizes one conservative, best-effort cleanup when this pairing/session ends |
 
-There is **no automatic navigation/full-browsing permission mode** in this release. A read grant does not authorize clicking, scrolling, form changes or page navigation. Form submission, purchases, deletion and account changes need the user's specific authorization.
+There is **no skip-all mode**. A read grant alone still does not authorize navigation or scrolling. Clicks, typing, keys and scripts never inherit either site grant. Form submission, purchases, deletion and account changes need the user's specific authorization.
 
 ### Reduce read prompts on a trusted site
 
@@ -95,9 +96,24 @@ This covers `browser_read`, `browser_find` and `browser_screenshot` on companion
 /browser revoke-read all
 ```
 
-Only you can add a grant; there is no model tool for granting one. The companion checks the actual document before returning data. Redirects to another origin do not inherit permission. Revocation cancels in-flight grant-backed reads but cannot erase content already returned to pi/model history.
+Only you can add a grant; there is no model tool for granting one. The companion checks the actual document before returning data. Redirects to another origin do not inherit permission. Revocation cancels in-flight grant-backed calls but cannot undo dispatched effects or erase returned content.
 
-Grants are held in memory and clear on pi reload/exit, stop, forget or re-pair. Headless calls remain blocked. These are application-level controls, not an operating-system sandbox.
+### Also allow navigation and scrolling on a trusted site
+
+Run this **yourself** and review the broader permission dialog:
+
+```text
+/browser allow-browse https://www.bbc.com
+/browser permissions
+/browser revoke-browse https://www.bbc.com
+/browser revoke-browse all
+```
+
+Use the exact origin shown in your address bar. This covers **reads/find/screenshots, scrolling and navigation on existing companion-owned tabs**. Creating the task's first working tab still asks. Both the current/pending site and navigation destination must be granted; another site does not silently inherit permission. Kept, edited, filled/editor-bearing or unmonitored tabs require an individual navigation approval. Empty search forms do not by themselves block granted navigation.
+
+This is **not a read-only or network sandbox**: URL requests and scroll handlers may cause site-side effects. A redirect may contact another origin; outside-origin text/images are withheld and the performed navigation is **not replayed**. Inspect the tab and approve/grant its new site separately. Granted scrolling runs a fixed scroll operation inside the origin-checked document; individually approved scrolling uses trusted wheel input.
+
+Read and browsing grants are independent: revoking one does **not** revoke the other. Their read coverage combines, with at most 32 distinct origins total. Grants are memory-only and expire when the pi session ends (including reload/new/resume/fork), or on stop, forget or re-pair. Headless calls remain blocked. These are application-level controls, not an operating-system sandbox.
 
 ## Tabs and cleanup
 
@@ -110,13 +126,25 @@ The model is instructed to:
 
 These rules are actually supplied to pi through **`bridge/guidelines.mjs`**, not merely written in this README. Important tab rules also appear in the navigation/tab tool descriptions. [BROWSING.md](BROWSING.md) documents the complete operating policy. Model guidance is not a guarantee that a model will always follow it.
 
-**Exiting pi or re-pairing does not automatically close Chrome tabs.** To review and close the current pairing's companion tabs yourself, run:
+**By default, exiting pi or re-pairing leaves tabs open.** For optional safe cleanup, run and confirm:
+
+```text
+/browser auto-close on
+/browser keep 123
+/browser auto-close off
+```
+
+Replace `123` with an owned tab ID. The opt-in is **for this pairing/session only**, not a permanent setting. On graceful session teardown (exit, reload, new/resume/fork), stop, forget or re-pair, it attempts to close only current-owned, unkept, checked-clean tabs. It skips detected interactions, forms/editors, loading/unmonitored pages, changed documents and uncertain state. Up to 20 tabs are considered within a short deadline. More tabs may remain open; cleanup is never replayed after a timeout.
+
+**No cleanup guarantee after crashes, force-kills or disconnection. Unsaved-state detection is conservative, not infallible**, especially for custom widgets or last-moment edits. Protect important tabs explicitly: `browser_navigate` supports `keepOpen: true`, `browser_tabs` supports `action: keep`, and `/browser keep TABID` marks an owned tab directly. List results show `kept: true`. `/browser release TABID` asks before removing that protection; `keepOpen: false` never removes it.
+
+For a human-reviewed cleanup instead:
 
 ```text
 /browser cleanup
 ```
 
-The command previews up to 20 owned tabs, warns about unsaved work, and closes only the approved snapshot. It skips tabs changed at its post-confirmation check and stops on uncertain failures rather than retrying. It is not task-specific and never selects personal or earlier-pairing tabs. Old-pairing tabs can be closed manually in Chrome.
+This previews up to 20 **unkept** owned tabs, warns that closing can lose unsaved work, and closes only the approved snapshot. It skips changed/newly kept tabs and stops on uncertain failures. Unlike conservative exit cleanup, your explicit confirmation can authorize closing form-bearing/edited tabs. Neither cleanup adopts personal or earlier-pairing tabs; close those manually in Chrome.
 
 ## Commands
 
@@ -127,11 +155,16 @@ The command previews up to 20 owned tabs, warns about unsaved work, and closes o
 | `/browser pair` | Revoke old pairing and show a private invitation |
 | `/browser test` | Human-requested owned-tab connection check |
 | `/browser cleanup` | Human-reviewed cleanup of current-pairing tabs |
-| `/browser permissions` | List read-only site grants |
+| `/browser auto-close on\|off` | Human-confirmed safe cleanup opt-in for this pairing/session; default off |
+| `/browser keep TABID` | Protect an owned tab from automatic reuse/cleanup |
+| `/browser release TABID` | Confirm removal of keep-open protection |
+| `/browser permissions` | List read/browsing grants and exit-cleanup state |
 | `/browser allow-read ORIGIN` | Human-confirmed session read/find/screenshot permission |
-| `/browser revoke-read [ORIGIN\|all]` | Revoke one/all read scopes; omitted argument means all |
+| `/browser allow-browse ORIGIN` | Human-confirmed navigation/scrolling/reads on existing tabs |
+| `/browser revoke-read [ORIGIN\|all]` | Revoke one/all read grants; separate browsing grants remain |
+| `/browser revoke-browse [ORIGIN\|all]` | Revoke one/all browsing grants; separate read grants remain |
 | `/browser scripts` | Enable/disable JavaScript for this session; default off |
-| `/browser forget` | Revoke pairing/grants without closing tabs |
+| `/browser forget` | Run opted-in safe cleanup, then revoke pairing/grants |
 | `/browser stop` | Stop bridge and invalidate credentials/grants |
 | `/browser start` | Start again; pair again afterward |
 
@@ -141,7 +174,7 @@ The command previews up to 20 owned tabs, warns about unsaved work, and closes o
 
 | Tool | Purpose |
 | --- | --- |
-| `browser_tabs` | List/create/close current-pairing owned tabs |
+| `browser_tabs` | List/create/close/keep/release current-pairing owned tabs |
 | `browser_navigate` | Navigate an owned tab or create the task's first working tab |
 | `browser_read` | Visible page text and interactive-element references |
 | `browser_find` | Literal, case-insensitive DOM label/text matching |
@@ -159,7 +192,7 @@ References expire on navigation. Coordinate clicks require a recent screenshot. 
 ```text
 Your configured pi model
          |
-pi extension + explicit approvals / exact-site read grants
+pi extension + explicit approvals / exact-site session grants
          |
 authenticated HTTP on a random 127.0.0.1 port
          |
@@ -188,9 +221,9 @@ Read [SECURITY.md](SECURITY.md) before use. Do not put passwords/tokens into mod
 
 **Not connected/expired pairing:** run `/browser pair`, paste the new invitation into Pi Browser Companion, and pair only the intended profile.
 
-**Still seeing read prompts:** `/browser permissions` must show the exact origin. Navigations and other actions still ask by design. Grants expire after reloading/re-pairing.
+**Still seeing prompts:** `/browser permissions` must show the exact origin and intended grant kind. A read grant does not cover navigation/scrolling. New tabs, clicks, typing, keys and scripts always ask; kept/edited/filled/editor-bearing/unmonitored tabs also ask before navigation. Grants expire with the session or pairing.
 
-**Upgrading or stale versions:** fully restart pi (not only `/reload`), reload the companion at `chrome://extensions`, then pair again. Native JavaScript modules can remain cached after a reload. `/browser status` shows host/companion versions; older companions cannot use scoped reads. Re-add your chosen read grants after pairing. Existing tabs are not adopted automatically.
+**Upgrading or stale versions:** fully restart pi (not only `/reload`), reload the companion at `chrome://extensions`, then pair again. Native JavaScript modules can remain cached after a reload. `/browser status` shows host/companion versions; older companions cannot use new scoped-browsing/cleanup capabilities. Re-add chosen grants and opt into exit cleanup again after pairing. Existing tabs are not adopted automatically.
 
 ## Development and verification
 
@@ -203,9 +236,9 @@ npm run check:package
 npm run smoke:pi
 ```
 
-- Tests cover transport authentication, approval denial/revocation, scoped reads, tab ownership, cleanup safety, runtime guidance and source-export checks.
+- Tests cover transport authentication, read/browse grant denial/revocation, redirects/no replay, ownership/keep protection, conservative cleanup, runtime guidance and source-export checks.
 - `smoke:pi` uses the real pi loader and a **simulated** companion, never automatic approval against a user's real profile.
-- `smoke:companion` uses a **fresh unsigned-in Chromium profile** and local fixture pages. It tests browser actions and scoped-read redirect rejection without a Claude helper/account.
+- `smoke:companion` uses a **fresh unsigned-in Chromium profile** and local fixture pages. It tests browser actions, scoped navigation/scroll/redirect rejection, actual trusted-interaction detection and cleanup preserving kept/edited/personal tabs, without a Claude helper/account.
 
 Set `PI_TEST_CHROME` to an installed Chromium/Chrome for Testing executable supporting `--load-extension`, then run `npm run smoke:companion`. No browser is downloaded automatically. `PI_INSTALL_DIR` can point the loader smoke test at your pi installation.
 

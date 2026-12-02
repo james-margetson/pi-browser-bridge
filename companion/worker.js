@@ -1,5 +1,5 @@
 import { BrowserEngine } from './engine.js';
-import { READ_CAPABILITY } from './scopes.js';
+import { READ_CAPABILITY, BROWSE_CAPABILITY, SAFE_CLEANUP_CAPABILITY } from './scopes.js';
 
 const engine = new BrowserEngine();
 let controller;
@@ -36,9 +36,9 @@ async function run(config, signal, epoch) {
   let delay = 500;
   while (!signal.aborted) {
     try {
-      await request('/hello', { version: 1, clientId: config.clientId, sessionId: config.sessionId, capabilities: [READ_CAPABILITY], companionVersion: chrome.runtime.getManifest().version, name: 'Pi Browser Companion — ' + (navigator.platform || 'Chrome') });
+      await request('/hello', { version: 1, clientId: config.clientId, sessionId: config.sessionId, capabilities: [READ_CAPABILITY, BROWSE_CAPABILITY, SAFE_CLEANUP_CAPABILITY], companionVersion: chrome.runtime.getManifest().version, name: 'Pi Browser Companion — ' + (navigator.platform || 'Chrome') });
       if (epoch !== generation) return;
-      status = { connected: true, message: 'Paired to pi on this computer. Actions need approval; read/find/screenshots may use an explicit site/session read permission set in pi.' };
+      status = { connected: true, message: 'Paired to pi on this computer. Actions need approval unless covered by a human-granted site/session read or browsing permission. Safe exit cleanup is a separate human opt-in.' };
       delay = 500;
       while (!signal.aborted) {
         // POST deliberately supplies Origin in Chromium; cross-origin extension GETs
@@ -56,7 +56,7 @@ async function run(config, signal, epoch) {
         catch (error) {
           result = {
             is_error: true,
-            ...( ['READ_SCOPE_MISMATCH', 'READ_GUARD_INVALID'].includes(error.code) && { error_code: error.code }),
+            ...( ['READ_SCOPE_MISMATCH', 'READ_GUARD_INVALID', 'BROWSE_SCOPE_MISMATCH', 'BROWSE_STATE_CHANGED'].includes(error.code) && { error_code: error.code }),
             content: [{ type: 'text', text: String(error.message || error).slice(0, 2000) }],
           };
         }
@@ -115,6 +115,13 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     throw new Error('Unknown companion action');
   })().then(reply, error => reply({ error: String(error.message || error) }));
   return true;
+});
+
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (change.status !== 'complete') return;
+  chrome.storage.session.get('pairing').then(({ pairing }) => {
+    if (pairing) return engine.armSafety(pairing.sessionId, id);
+  }).catch(() => {}); // Unowned/moved/unsupported pages are deliberately ignored.
 });
 
 chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'pi-browser-reconnect') connect().catch(() => {}); });

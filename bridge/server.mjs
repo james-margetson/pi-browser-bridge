@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { EXTENSION_ID } from './identity.mjs';
 import { TOOL_NAMES } from './catalog.mjs';
-import { READ_CAPABILITY, readGuard } from '../companion/scopes.js';
+import { READ_CAPABILITY, BROWSE_CAPABILITY, SAFE_CLEANUP_CAPABILITY, policyGuard } from '../companion/scopes.js';
 
 const MAX_BODY = 10 * 1024 * 1024;
 const POLL_MS = 20000;
@@ -101,7 +101,7 @@ export class LocalBridge {
       const body = await this.body(req);
       if (body.version !== 1 || typeof body.clientId !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(body.clientId) || body.sessionId !== this.sessionId) return this.reply(res, 400, { error: 'Invalid handshake' });
       if (this.client && this.client.id !== body.clientId) return this.reply(res, 409, { error: 'A different browser already holds this pairing; generate a new invitation in pi' });
-      const capabilities = Array.isArray(body.capabilities) && body.capabilities.includes(READ_CAPABILITY) ? [READ_CAPABILITY] : [];
+      const capabilities = [READ_CAPABILITY, BROWSE_CAPABILITY, SAFE_CLEANUP_CAPABILITY].filter(capability => Array.isArray(body.capabilities) && body.capabilities.includes(capability));
       const version = typeof body.companionVersion === 'string' && /^\d+\.\d+\.\d+$/.test(body.companionVersion) && body.companionVersion.length < 32 ? body.companionVersion : 'unknown';
       this.client = { id: body.clientId, name: cleanName(body.name), lastSeen: Date.now(), lastPoll: 0, capabilities, version };
       return this.reply(res, 200, { version: 1, sessionId: this.sessionId });
@@ -143,8 +143,9 @@ export class LocalBridge {
       const id = this.queue.shift();
       const item = this.pending.get(id);
       if (!item) continue;
-      if (item.job.guard && !this.client?.capabilities.includes(READ_CAPABILITY)) {
-        item.finish(new Error('Companion lost scoped-read support before dispatch. No scoped read was sent; reload the companion.'));
+      const required = item.job.guard?.kind ?? (item.job.tool === 'cleanup_safe' ? SAFE_CLEANUP_CAPABILITY : undefined);
+      if (required && !this.client?.capabilities.includes(required)) {
+        item.finish(new Error('Companion lost scoped-read support or another required capability before dispatch. Nothing was sent; reload the companion.'));
         continue;
       }
       item.dispatched = true;
@@ -153,15 +154,17 @@ export class LocalBridge {
     return null;
   }
 
-  call(tool, args, { signal, timeoutMs = 45000, guard } = {}) {
-    if (!TOOL_NAMES.has(tool)) return Promise.reject(new Error('Unknown browser tool'));
+  call(tool, args, { signal, timeoutMs = 45000, guard, hostOnly = false } = {}) {
+    const internalCleanup = tool === 'cleanup_safe' && hostOnly === true && args && Object.keys(args).length === 0;
+    if (!TOOL_NAMES.has(tool) && !internalCleanup) return Promise.reject(new Error('Unknown browser tool'));
     if (!this.status.connected) return Promise.reject(new Error('Browser not paired/connected. Run /browser pair and connect the companion on the same computer as pi.'));
     if (signal?.aborted) return Promise.reject(new Error('Browser call cancelled before dispatch'));
     if (this.pending.size >= 16) return Promise.reject(new Error('Browser queue is full'));
+    if (internalCleanup && !this.client.capabilities.includes(SAFE_CLEANUP_CAPABILITY)) return Promise.reject(new Error('Companion does not support safe exit cleanup; reload and re-pair.'));
     let guarded;
     if (guard !== undefined) {
-      try { guarded = readGuard(tool, guard); } catch (error) { return Promise.reject(error); }
-      if (!this.client.capabilities.includes(READ_CAPABILITY)) return Promise.reject(new Error('Companion does not support scoped reads. Reload the extension and re-pair.'));
+      try { guarded = policyGuard(tool, guard); } catch (error) { return Promise.reject(error); }
+      if (!this.client.capabilities.includes(guarded.kind)) return Promise.reject(new Error('Companion does not support scoped reads/browsing. Reload the extension and re-pair.'));
     }
     const snapshot = structuredClone(args);
     if (JSON.stringify(snapshot).length > 12000) return Promise.reject(new Error('Browser invocation exceeds 12,000 characters'));
